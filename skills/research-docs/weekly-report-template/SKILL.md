@@ -7,9 +7,9 @@ description: Generate evidence-based weekly reports for 周报、上周进展、
 
 ## 1. Select the report format and scope
 
-- For 之瓷's weekly report, including an unqualified “生成上周周报” from this user, use the [personal weekly format](references/personal-weekly-format.md) by default. Use the three metrics in [personal weekly metrics](references/personal-weekly-metrics.md). The progress groups are 录音纪要、Query 抽检平台、其他. The plan has separate 本周 and 下周 columns.
+- For 之瓷's weekly report, including an unqualified “生成上周周报” / “整理本周周报” from this user, use the [personal weekly format](references/personal-weekly-format.md) by default. Use the three metrics in [personal weekly metrics](references/personal-weekly-metrics.md). Group 周进展 and 周目标与计划 dynamically by the active core workstreams of the period (plus 其他 when needed). The plan has three Tuesday-dated columns: current period review (`MM/DD 当周`) plus the next two Tuesdays.
 - For a different owner or an explicitly requested general report, use [the general format](references/weekly-format.md). Read [general metric analysis](references/weekly-metric-analysis.md) when that report includes metrics. Respect a user-specified format or scope for the individual report.
-- Use an explicit date range when supplied. Otherwise resolve 上周 as the most recent completed Tuesday–Monday interval in Asia/Shanghai. For comparisons use the immediately preceding equal-length interval with the same filters. Use inclusive dates in the report and half-open query intervals in iTrace. Date the personal report's plan columns by the Monday of each team planning week as shown in the format reference.
+- Use an explicit date range when supplied. Otherwise resolve 上周 as the most recent completed Tuesday–Monday interval in Asia/Shanghai. For comparisons use the immediately preceding equal-length interval with the same filters. Use inclusive dates in the report and half-open query intervals in iTrace. Date the personal report's three plan columns by the Tuesday of the reported week and the following two Tuesdays (`MM/DD 当周`).
 - Use the business repositories the user names. Otherwise start with the latest relevant report and established scope, then inspect recent owner activity to identify candidate repositories. Ask a focused scope question only if a material ambiguity remains. Never select the `daily-report` repository as the default business scope. Its reports and OKRs can serve as sources.
 
 ## 2. Collect the owner's evidence
@@ -28,11 +28,12 @@ Check the author timestamps in Asia/Shanghai after collection. Include relevant 
 
 ## 3. Write the report
 
-For 之瓷, read the current formal OKR before taking metrics. Use its goals, baselines and definitions as written, with their periods and confirmation status. In the main table cover only **Agent 任务交付成功率、Query 分析问题回收情况、无效工具调用比例**. See the personal metric reference for how to query and report each. Keep all three rows when results are missing.
+For 之瓷, read the current formal OKR before taking metrics. Verify numbers strictly during collection, but write the report concisely for team-weekly reading—focus only on **(1) 事情进展情况, (2) 目标达成情况, and (3) 围绕事情或目标的相关子事项**.
 
-A metric movement, log-query result, or problem discovery is not a delivered work item by itself. In 周进展, describe the concrete activity in the report period, its status and any evidence of acceptance. Use 其他 for verified activity outside the two main workstreams. Keep the three groups, but let the number of points follow the evidence. Do not repeat last week's examples as this week's work.
-
-Use current user commitments or task documents for 本周 and 下周. If those are incomplete, use prior commitments, unresolved items or corroborated worktree evidence and label inferred plans. Every item must contain an object, an action, and a verifiable result. Write explicit gaps if the plan for either week is unknown. A plan to publish or review does not authorize the external action.
+- Keep the personal report crisp and scannable: do **not** put commit hashes, branch names, CR/PR numbers, Aone Bug IDs/URLs, unit test counts, file/function implementation details, local file paths, screenshot placeholders, or lengthy methodology/disclaimer paragraphs into the report body. The user adds design docs, architecture diagrams, and demo screenshots separately.
+- In the main metric table cover only **Agent 任务交付成功率、Query 分析与问题治理、无效工具调用比例** using concise `目标 / 当前值 / 变化与分析` cells. Keep all three rows when results are missing (write `暂无` or `待推进` briefly).
+- A metric movement, log-query result, or problem discovery is not a delivered work item by itself. In 周进展, give each active workstream a clear status tag and concise sub-items describing what progressed or what problem was resolved. Do not repeat last week's examples as this week's work.
+- Use current user commitments or task documents for the three Tuesday plan columns (review of the reported week + plans for the next two weeks). If those are incomplete, use prior commitments, unresolved items or corroborated worktree evidence. Every item must contain an object, an action, and a verifiable result. Write `待确认` if the plan for a cell is unknown. A plan to publish or review does not authorize the external action.
 
 ## 4. Render and validate
 
@@ -43,4 +44,4 @@ SKILL_DIR="<absolute directory containing this SKILL.md>"
 python3 "$SKILL_DIR/scripts/validate_weekly.py" <report-file>
 ```
 
-The default validator checks 之瓷's six sections, three metric rows, three progress groups and two plan weeks. For the general format use `--format general`. When the user supplies a different structure, check it against that structure. Independently verify the metric definitions, values, sources and actual work status. Fix any reported structural errors before delivering the selected format.
+The default validator checks 之瓷's seven sections, three concise metric rows, dynamic progress groups, three-Tuesday plan table, and absence of implementation noise (commit hashes, Aone/CR URLs, local file paths). For the general format use `--format general`. When the user supplies a different structure, check it against that structure. Independently verify the metric definitions, values, sources and actual work status. Fix any reported structural errors before delivering the selected format.

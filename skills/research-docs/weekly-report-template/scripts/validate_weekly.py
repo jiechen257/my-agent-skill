@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 
@@ -20,15 +20,23 @@ TOP_LABELS = (
 )
 PERSONAL_TOP_LABELS = (
     "阶段目标",
-    "业务 & 研发核心指标数据",
+    "业务核心指标数据",
+    "研发核心指标数据",
     "与 OKR 关联的目标进展",
     "周进展",
     "问题与风险",
     "周目标与计划",
 )
-PERSONAL_METRICS = ("Agent 任务交付成功率", "Query 分析问题回收情况", "无效工具调用比例")
-PERSONAL_PROGRESS = ("录音纪要", "Query 抽检平台", "其他")
-PERSONAL_PLANS = ("Query 分析与问题治理", "夸克会议纪要需求")
+PERSONAL_METRICS = (
+    ("Agent 任务交付成功率",),
+    ("Query 分析与问题治理", "Query 分析问题回收情况"),
+    ("无效工具调用比例",),
+)
+PERSONAL_NOISE_PATTERNS = (
+    (re.compile(r"/Users/"), "个人周报正文不应包含本地文件路径"),
+    (re.compile(r"https?://(?:project\.aone|code)\.alibaba-inc\.com/"), "个人周报正文不应附带 Aone Bug 或代码评审链接"),
+    (re.compile(r"`[0-9a-f]{7,40}`"), "个人周报正文不应包含 commit hash 等代码实现细节"),
+)
 ROMAN = ("ⅰ", "ⅱ", "ⅲ", "ⅳ", "ⅴ", "ⅵ", "ⅶ", "ⅷ", "ⅸ", "ⅹ")
 COMPLETION_CLAIMS = (
     "已完成",
@@ -184,6 +192,39 @@ def _validate_combined_metrics_table(
             errors.append(f"数据主表 {label} 必须保留上期/本期、环比变化和分析；暂缺时标明缺口")
 
 
+def _validate_preview_performance_rows(
+    lines: list[str], top: list[tuple[int, int, str]], errors: list[str]
+) -> None:
+    if [number for _, number, _ in top] != [1, 2, 3, 4, 5]:
+        return
+    metrics = lines[top[1][0] + 1 : top[2][0]]
+    # This rule belongs to Cowork's artifact table, not arbitrary product latency reports.
+    context = "\n".join(metrics)
+    if "预览性能" not in context or "产物链路" not in context:
+        return
+    table: list[list[str]] = []
+    for line in metrics:
+        if line.strip().startswith("|"):
+            table.append([cell.strip() for cell in line.strip().strip("|").split("|")])
+        elif table:
+            break
+    normalize = lambda value: re.sub(r"\s+", "", value).lower()
+    expected = ("预览性能（一般文件）", "预览性能（Office / 网页）")
+    for label in expected:
+        matches = [row for row in table[2:] if row and normalize(row[0]) == normalize(label)]
+        if len(matches) != 1:
+            errors.append(f"预览性能主表必须恰有一行 {label}，不能沿用全格式单行或拆到其他表格")
+            continue
+        row = matches[0]
+        if len(row) != 5 or any(not value for value in row[1:]):
+            errors.append(f"预览性能主表 {label} 必须保留目标、两期数据、变化和分析；缺失时标明缺口")
+            continue
+        if any(gap in row[2] for gap in ("数据暂缺", "基线暂缺", "无成功样本", "样本不足")):
+            continue
+        if not all(re.search(rf"\bP{q}\b", row[2], re.IGNORECASE) for q in (50, 90, 98, 99)):
+            errors.append(f"预览性能主表 {label} 当前达成列需保留 P50/P90/P98/P99；缺失时标明缺口")
+
+
 def _validate_period_and_filename(path: Path, period: str | None, errors: list[str]) -> None:
     report_period = _period(period)
     if not report_period:
@@ -241,7 +282,7 @@ def _validate_personal(path: Path, text: str) -> list[str]:
     if [(number, label) for _, number, label in top] != expected or sum(
         bool(re.match(r"^\d+\.\s", line)) for line in lines
     ) != len(expected):
-        errors.append("个人周报必须依次包含六个章节：" + "、".join(PERSONAL_TOP_LABELS))
+        errors.append("个人周报必须依次包含七个章节：" + "、".join(PERSONAL_TOP_LABELS))
         return errors
 
     sections = {}
@@ -251,10 +292,21 @@ def _validate_personal(path: Path, text: str) -> list[str]:
         if not any(line.strip() for line in sections[label]):
             errors.append(f"{label}不能为空")
 
-    metrics = _table_rows(sections["业务 & 研发核心指标数据"])
-    if not metrics or metrics[0] != ["指标", "OKR 目标", "正式基线", "本期回收与分析"]:
-        errors.append("指标表必须包含指标、OKR 目标、正式基线、本期回收与分析")
-    _check_data_rows(metrics, PERSONAL_METRICS, 4, "指标表", errors)
+    metrics = _table_rows(sections["业务核心指标数据"])
+    if not metrics or metrics[0] != ["指标", "目标", "当前值", "变化与分析"]:
+        errors.append("指标表必须包含指标、目标、当前值、变化与分析")
+    if len(metrics) != len(PERSONAL_METRICS) + 2 or any(
+        len(row) != 4 or not all(row) for row in metrics
+    ):
+        errors.append(f"指标表必须保留完整表头及 {len(PERSONAL_METRICS)} 行数据，缺失时标明缺口")
+    else:
+        if not all(re.fullmatch(r":?-{3,}:?", cell) for cell in metrics[1]):
+            errors.append("指标表表格分隔行无效")
+        names = [re.sub(r"[（(].*$", "", row[0].replace("**", "")).strip() for row in metrics[2:]]
+        if len(names) != len(PERSONAL_METRICS) or any(
+            name not in allowed for name, allowed in zip(names, PERSONAL_METRICS)
+        ):
+            errors.append("指标表的行名和顺序应为 Agent 任务交付成功率、Query 分析与问题治理、无效工具调用比例")
 
     progress = sections["周进展"]
     groups = [
@@ -262,23 +314,52 @@ def _validate_personal(path: Path, text: str) -> list[str]:
         for i, line in enumerate(progress)
         if (match := re.match(r"^   (\d+)\. \*\*【([^】]+)】", line))
     ]
-    if [(number, label) for _, number, label in groups] != [
-        (str(i), label) for i, label in enumerate(PERSONAL_PROGRESS, start=1)
-    ] or sum(bool(re.match(r"^   \d+\.\s", line)) for line in progress) != len(PERSONAL_PROGRESS):
-        errors.append("周进展必须依次包含录音纪要、Query 抽检平台、其他")
+    expected_group_numbers = [str(i) for i in range(1, len(groups) + 1)]
+    if (
+        not groups
+        or [number for _, number, _ in groups] != expected_group_numbers
+        or sum(bool(re.match(r"^   \d+\.\s", line)) for line in progress) != len(groups)
+    ):
+        errors.append("周进展必须包含至少一个连续编号的【事项】分组")
     for pos, (start, _, label) in enumerate(groups):
         end = groups[pos + 1][0] if pos + 1 < len(groups) else len(progress)
         if not any(re.match(r"^      1\.\s+\S", line) for line in progress[start + 1:end]):
             errors.append(f"周进展中的{label}至少应有一条说明")
 
     plans = _table_rows(sections["周目标与计划"])
-    if (
-        not plans or len(plans[0]) != 3 or plans[0][0] != "核心目标"
-        or not re.fullmatch(r"本周（\d{1,2} 月 \d{1,2} 日当周）", plans[0][1])
-        or not re.fullmatch(r"下周（\d{1,2} 月 \d{1,2} 日当周）", plans[0][2])
-    ):
-        errors.append("计划表必须分为核心目标、本周（M 月 D 日当周）、下周（M 月 D 日当周）")
-    _check_data_rows(plans, PERSONAL_PLANS, 3, "计划表", errors)
+    plan_header_ok = (
+        bool(plans)
+        and len(plans[0]) == 4
+        and plans[0][0] == "核心目标"
+        and all(re.fullmatch(r"\d{1,2}/\d{2} 当周", cell) for cell in plans[0][1:])
+    )
+    if not plan_header_ok:
+        errors.append("计划表必须分为核心目标及三个按每周二计算的 MM/DD 当周列")
+    else:
+        report_period = _period(period.group(1) if period else None)
+        if report_period:
+            start_day = report_period[0]
+            # Find Tuesday of the reported week (Tuesday=1)
+            base_tuesday = start_day - timedelta(days=(start_day.weekday() - 1) % 7)
+            expected_tuesdays = [base_tuesday + timedelta(days=7 * offset) for offset in range(3)]
+            expected_labels = [f"{d.month:02d}/{d.day:02d} 当周" for d in expected_tuesdays]
+            actual_labels = [
+                f"{int(m.group(1)):02d}/{int(m.group(2)):02d} 当周"
+                for cell in plans[0][1:]
+                if (m := re.fullmatch(r"(\d{1,2})/(\d{2}) 当周", cell))
+            ]
+            if actual_labels != expected_labels:
+                errors.append(
+                    f"计划表三个时间列应按每周二递增为 {'、'.join(expected_labels)}"
+                )
+    if len(plans) < 3 or any(len(row) != 4 or not all(row) for row in plans):
+        errors.append("计划表必须保留完整表头及至少 1 行核心目标，缺失时填待确认")
+    elif not all(re.fullmatch(r":?-{3,}:?", cell) for cell in plans[1]):
+        errors.append("计划表表格分隔行无效")
+
+    for pattern, message in PERSONAL_NOISE_PATTERNS:
+        if pattern.search(text):
+            errors.append(message)
     return errors
 
 
@@ -320,6 +401,7 @@ def validate(path: Path, *, report_format: str = "personal") -> list[str]:
     top = _validate_body(lines, errors)
     _validate_completion_claims(lines, top, errors)
     _validate_combined_metrics_table(lines, top, values["范围"] or "", errors)
+    _validate_preview_performance_rows(lines, top, errors)
     return errors
 
 

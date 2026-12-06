@@ -66,6 +66,13 @@ skills:
     claude: true
     source_type: local
 
+  - name: cowork-preview-metrics
+    path: skills/research-docs/cowork-preview-metrics
+    kind: repo-managed
+    codex: true
+    claude: true
+    source_type: local
+
   - name: biweekly-report-template
     path: skills/research-docs/biweekly-report-template
     kind: repo-managed
@@ -210,7 +217,7 @@ skills:
   - name: to-issues
     path: skills/mattpocock/to-issues
     kind: repo-managed
-    codex: true
+    codex: false
     claude: false
     source_type: local
 

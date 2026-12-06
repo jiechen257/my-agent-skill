@@ -34,15 +34,23 @@ class PersonalWeeklyValidatorTest(unittest.TestCase):
         original = self.report.read_text(encoding="utf-8")
         cases = {
             "extra_metric": (
-                "本期暂无同口径复测 |",
-                "本期暂无同口径复测 |\n   | 预览容器 | — | — | — |",
+                "待推进 |",
+                "待推进 |\n   | 预览容器 | — | — | — |",
                 "指标表",
             ),
-            "empty_baseline": ("尚未建立", "", "指标表"),
-            "missing_progress_group": ("【其他】", "【发布】", "周进展"),
-            "missing_next_week": ("下周（7 月 20 日当周）", "备注", "计划表"),
+            "empty_current_value": ("历史抽检 5.00%（10 / 200，示例）", "", "指标表"),
+            "invalid_progress_heading": ("**【其他】**", "其他事项", "周进展"),
+            "missing_third_tuesday": ("07/21 当周", "备注", "计划表"),
+            "wrong_tuesday_date": ("07/14 当周", "07/15 当周", "按每周二递增"),
             "missing_plan_cell": ("回收样本并核对复验结果。", "", "计划表"),
             "filename_period_mismatch": ("至 2026-07-13", "至 2026-07-14", "文件名日期"),
+            "rejects_local_path": ("参与相关需求评审。", "见 /Users/zhici/tmp/doc.md", "本地文件路径"),
+            "rejects_aone_url": (
+                "参与相关需求评审。",
+                "修复 https://project.aone.alibaba-inc.com/coco/projects/1/workitems/2",
+                "Aone Bug",
+            ),
+            "rejects_commit_hash": ("参与相关需求评审。", "合入 `a1b2c3d` 提交", "commit hash"),
         }
         with tempfile.TemporaryDirectory(prefix="personal-weekly-") as directory:
             report = Path(directory) / self.report.name
@@ -59,6 +67,38 @@ class PersonalWeeklyValidatorTest(unittest.TestCase):
 
 
 class WeeklyValidatorTest(unittest.TestCase):
+    def test_preview_performance_requires_both_groups_and_all_percentiles(self) -> None:
+        text = (FIXTURES / "2026-07-06-to-2026-07-12-weekly-summary.md").read_text(encoding="utf-8")
+        header = (
+            "| 模块 | 目标值 | 当前达成（上期 → 本期） | 环比变化 | 分析 |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            "| 产物链路 - 流量 | — | 100 → 110 UV | +10% | 规模变化 |\n"
+        )
+        general = "| 预览性能（一般文件） | 内部预算 | P50 190 → 180ms；P90 900 → 850ms；P98 2.5 → 2.4s；P99 4 → 3.9s | -10ms / -50ms / -0.1s / -0.1s | 同组日均分位 |\n"
+        heavy = "| 预览性能（Office / 网页） | 内部预算 | P50 1.1 → 1s；P90 3.1 → 3s；P98 7.5 → 7s；P99 11 → 10s | -0.1s / -0.1s / -0.5s / -1s | 合并组直接查询 |\n"
+        cases = {
+            "split": (general + heavy, True),
+            "case_and_space": (general + heavy.replace("Office / 网页", "office/网页"), True),
+            "pooled_only": (general.replace("（一般文件）", ""), False),
+            "missing_heavy": (general, False),
+            "missing_general": (heavy, False),
+            "duplicate_group": (general + general + heavy, False),
+            "missing_p98": (general.replace("P98 2.5 → 2.4s；", "") + heavy, False),
+            "missing_analysis": (general + heavy.replace("合并组直接查询", ""), False),
+            "explicit_gap": (general + heavy.replace("P50 1.1 → 1s；P90 3.1 → 3s；P98 7.5 → 7s；P99 11 → 10s", "数据暂缺，等待同组基线"), True),
+            "separate_table": (general + "\n说明\n\n" + header + heavy, False),
+        }
+        with tempfile.TemporaryDirectory(prefix="report-performance-") as directory:
+            report = Path(directory) / "2026-07-06-to-2026-07-12-weekly-summary.md"
+            for name, (rows, valid) in cases.items():
+                with self.subTest(name=name):
+                    report.write_text(text.replace("3. 周进展：", header + rows + "\n3. 周进展："), encoding="utf-8")
+                    errors = MODULE.validate(report, report_format="general")
+                    if valid:
+                        self.assertEqual(errors, [])
+                    else:
+                        self.assertTrue(any("预览性能主表" in error for error in errors), errors)
+
     def test_combined_metrics_stay_in_main_table_with_comparison_and_analysis(self) -> None:
         text = (FIXTURES / "2026-07-06-to-2026-07-12-weekly-summary.md").read_text(encoding="utf-8")
         text = text.replace("- 范围：产物预览与反馈体验", "- 范围：产物链路与商业会员")

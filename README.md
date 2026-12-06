@@ -7,7 +7,7 @@
 ```text
 my-agent-skill/
 ├── README.md
-├── install.sh             # 幂等安装脚本，链接 skill 到 ~/.claude/skills/ 和 ~/.codex/skills/
+├── install.sh             # Claude Code、Codex 和 Antigravity 的 skill 安装脚本
 ├── registry/
 │   └── skills.yaml        # skill 清单（repo-managed / vendored）
 ├── rules/
@@ -47,7 +47,7 @@ my-agent-skill/
 - domain 只表达稳定分类，避免把临时项目名放到 domain 层。
 - skill 文件里不写密钥、token、机器专属凭证。
 - `vendor/skills/` 下的源快照由 `sync-vendored-skills.sh` 从外部源同步，不应手动修改。
-- `install.sh` 只安装 `registry/skills.yaml` 中 `codex: true` / `claude: true` 的 active skill；`codex: false` 且 `claude: false` 的 source snapshot 只用于同步。
+- `install.sh` 按 `registry/skills.yaml` 的 `codex` 和 `claude` 开关安装仓库技能，两项均为 `false` 的上游快照仅用于同步源码。
 - 通用工程 workflow 默认使用 Matt Pocock skills；Trellis 只作为 start / continue / finish 上下文记录层。
 - Codex 的低频专用 skill 保留 `$skill-name` 手动调用，关闭自动匹配；停用的 skill 保留源码但不安装。具体名单见 [Skill 使用指南](docs/skill-usage-whitepaper.md)。
 
@@ -58,6 +58,8 @@ git clone <repo> && cd my-agent-skill && ./install.sh
 ```
 
 脚本会将 `registry/skills.yaml` 中的 active skill 符号链接到 `~/.claude/skills/` 和 `~/.codex/skills/`（如果 `~/.codex/` 存在），并清理指向本仓库但已不在 active registry 中的旧链接。
+
+如果 `~/.gemini/config/` 已存在，脚本也会将 `~/.agents/skills/` 中带有 `SKILL.md` 的技能链接到 `~/.gemini/config/skills/`，保留目标端已有的同名自定义项。只同步 Antigravity 时运行 `./install.sh --antigravity-only`。
 
 安装或修改 wrapper 后运行：
 

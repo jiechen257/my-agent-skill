@@ -17,7 +17,7 @@
 | Trellis 方案完成后的压力 review | `grill-me` |
 | 非 Trellis 需求或设计需要拷问 | `grill-with-docs` / `grill-me` |
 | 当前对话沉淀成 PRD | `to-prd` |
-| PRD / 计划拆成任务 | `to-issues` |
+| PRD / 计划拆成任务 | 在需要的项目内启用 `to-issues` |
 | 基于 PRD / issue 实现 | `implement` |
 | 行为变更或 bugfix 先写测试 | `tdd` |
 | bug、报错、回归、性能问题 | `diagnosing-bugs` |
@@ -50,7 +50,7 @@ Matt Pocock wrapper 当前只打开 `codex: true`，避免本次 Codex 重构顺
 
 手动入口保留安装链接，并在 wrapper 的 `agents/openai.yaml` 中设置 `policy.allow_implicit_invocation: false`。在 Codex 输入 `$skill-name` 仍可调用；该策略不控制 Claude 的自动匹配。
 
-停用安装使用 registry 中 `codex: false`、`claude: false`，同时清理指向本仓库的全局旧链接。重新安装不会恢复这两个停用入口。
+停用安装使用 registry 中 `codex: false`、`claude: false`，同时清理指向本仓库的全局旧链接。`to-issues` 也使用这两个开关停用全局安装，源码仍在仓库中。
 
 ## Trellis 使用方式
 

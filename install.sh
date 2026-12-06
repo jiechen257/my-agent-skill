@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# install.sh — Bootstrap skills from this repo to Claude Code and Codex
+# install.sh — Bootstrap skills for Claude Code, Codex, and Antigravity
 # Usage: git clone <repo> && cd my-agent-skill && ./install.sh
 #
 # Behavior:
@@ -11,6 +11,8 @@ set -euo pipefail
 #   - Optional: EXTRA_SKILL_ROOTS=/path/to/skills[:/path/to/other/skills] ./install.sh
 #   - Idempotent: safe to run multiple times
 #   - Skips: pithos-* (managed by Pithos), dogfooding (device-specific)
+#   - Syncs ~/.agents/skills/ to ~/.gemini/config/skills/ if Antigravity is configured
+#   - Use --antigravity-only to sync only the shared skills
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILLS_SRC="$SCRIPT_DIR/skills"
@@ -18,6 +20,49 @@ REGISTRY="$SCRIPT_DIR/registry/skills.yaml"
 
 CLAUDE_DST="$HOME/.claude/skills"
 CODEX_DST="$HOME/.codex/skills"
+AGENTS_SRC="$HOME/.agents/skills"
+ANTIGRAVITY_CONFIG="$HOME/.gemini/config"
+
+sync_antigravity_skills() {
+  local dest="$ANTIGRAVITY_CONFIG/skills"
+  local skill_dir target
+
+  if [ ! -d "$AGENTS_SRC" ]; then
+    echo "  SKIP [antigravity]: source directory not found: $AGENTS_SRC"
+    return
+  fi
+
+  mkdir -p "$dest"
+  for skill_dir in "$AGENTS_SRC"/*; do
+    [ -f "$skill_dir/SKILL.md" ] || continue
+    target="$dest/${skill_dir##*/}"
+    if [ -L "$target" ] && [ "$(readlink "$target")" = "$skill_dir" ]; then
+      continue
+    fi
+    if [ -e "$target" ] || [ -L "$target" ]; then
+      echo "  WARN [antigravity]: ${skill_dir##*/} already exists, skipping"
+      continue
+    fi
+    ln -s "$skill_dir" "$target"
+    echo "  LINK [antigravity]: ${skill_dir##*/} → $skill_dir"
+  done
+
+  for target in "$dest"/*; do
+    [ -L "$target" ] || continue
+    skill_dir="$AGENTS_SRC/${target##*/}"
+    if [ "$(readlink "$target")" = "$skill_dir" ] && [ ! -f "$skill_dir/SKILL.md" ]; then
+      rm "$target"
+      echo "  REMOVE [antigravity]: ${target##*/} → $skill_dir"
+    fi
+  done
+}
+
+case "${1:-}" in
+  --antigravity-only)
+    sync_antigravity_skills
+    exit 0
+    ;;
+esac
 
 SKIP_PATTERNS=("pithos-" "dogfooding")
 
@@ -230,4 +275,8 @@ if [ "$broken" -gt 0 ]; then
   echo "WARNING: $broken broken symlink(s) detected"
 else
   echo "All symlinks valid."
+fi
+
+if [ -d "$ANTIGRAVITY_CONFIG" ]; then
+  sync_antigravity_skills
 fi
